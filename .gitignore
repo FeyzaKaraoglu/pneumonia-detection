@@ -1,0 +1,19 @@
+# Dataset
+chest_xray/
+data/
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+
+# Environment
+.env
+.venv
+venv/
+
+# Mac
+.DS_Store
+
+# Logs
+*.log
