@@ -1,346 +1,297 @@
 
 import os
-os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'  
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 
 import gradio as gr
 import numpy as np
 from PIL import Image
-import tensorflow as tf
-from tensorflow import keras
 import matplotlib.pyplot as plt
-from io import BytesIO
-import base64
-
-
-
-print("Model yükleniyor...")
-print("⏳ Bu 15-30 saniye sürebilir, lütfen bekleyin...")
-
-
-if os.path.exists('best_pneumonia_model.keras'):
-    MODEL_PATH = 'best_pneumonia_model.keras'
-elif os.path.exists('pneumonia_detection_final.keras'):
-    MODEL_PATH = 'pneumonia_detection_final.keras'
-else:
-    raise FileNotFoundError("❌ Model dosyası bulunamadı! Lütfen önce modeli eğitin.")
-
-print(f"📂 Model dosyası: {MODEL_PATH}")
-print(f"📦 Dosya boyutu: {os.path.getsize(MODEL_PATH) / (1024*1024):.1f} MB")
-
+from tensorflow import keras
+from datetime import datetime
 import time
-start = time.time()
+
+
+print("🔄 Model yükleniyor...")
+
+if os.path.exists("best_pneumonia_model.keras"):
+    MODEL_PATH = "best_pneumonia_model.keras"
+elif os.path.exists("pneumonia_detection_final.keras"):
+    MODEL_PATH = "pneumonia_detection_final.keras"
+else:
+    raise FileNotFoundError("❌ Model dosyası bulunamadı")
+
 model = keras.models.load_model(MODEL_PATH)
-elapsed = time.time() - start
+MODEL_NAME = MODEL_PATH
 
-print(f"✓ Model yüklendi: {MODEL_PATH}")
-print(f"⏱️ Yükleme süresi: {elapsed:.1f} saniye")
+print(f"✅ Model yüklendi: {MODEL_NAME}")
+
+IMG_SIZE = 224
+THRESHOLD = 0.6
 
 
+def analyze_xray(image):
 
-IMG_HEIGHT = 224
-IMG_WIDTH = 224
-
-def predict_pneumonia(image):
-    """
-    Chest X-Ray görselini analiz eder ve pneumonia tespiti yapar
-    
-    Args:
-        image: PIL Image veya numpy array
-    
-    Returns:
-        result_text: Tahmin sonucu metni
-        confidence_plot: Güven skoru grafiği
-        processed_image: İşlenmiş görsel
-    """
-    
     if image is None:
-        return "⚠️ Lütfen bir görsel yükleyin!", None, None
-    
-    try:
-        
-        if isinstance(image, np.ndarray):
-            img = Image.fromarray(image).convert('RGB')
-        else:
-            img = image.convert('RGB')
-        
-        
-        original_size = img.size
-        
-     
-        img_resized = img.resize((IMG_WIDTH, IMG_HEIGHT))
-        img_array = np.array(img_resized) / 255.0
-        img_array = np.expand_dims(img_array, axis=0)
-        
-      
-        prediction = model.predict(img_array, verbose=0)[0][0]
-        
-        
-        if prediction > 0.5:
-            result = "PNEUMONIA DETECTED"
-            confidence = prediction * 100
-            emoji = "🔴"
-            color = "#ff4444"
-            risk_level = "YÜKSEK RİSK"
-        else:
-            result = "NORMAL"
-            confidence = (1 - prediction) * 100
-            emoji = "✅"
-            color = "#44ff44"
-            risk_level = "DÜŞÜK RİSK"
-        
-        
-        result_text = f"""
-# {emoji} Tahmin Sonucu: {result}
+        return (
+            gr.update(visible=True),
+            gr.update(visible=False),
+            None,
+            None,
+            None,
+            None
+        )
 
-## 📊 Detaylar:
-- **Güven Oranı:** {confidence:.2f}%
-- **Risk Seviyesi:** {risk_level}
-- **Model:** VGG16 Transfer Learning
-- **Görsel Boyutu:** {original_size[0]}x{original_size[1]} px
+  
+    img = image.convert("RGB")
+    original_img = img.copy()
 
-## 💡 Yorum:
-"""
-        
-        if result == "PNEUMONIA DETECTED":
-            result_text += """
-⚠️ Bu X-Ray görselinde **pneumonia belirtileri tespit edildi**.
-
-**Öneriler:**
-- Lütfen bir uzmana danışın
-- Bu sadece bir yapay zeka tahminidir
-- Kesin teşhis için radyolog değerlendirmesi gereklidir
-"""
-        else:
-            result_text += """
-✅ Bu X-Ray görselinde **pneumonia belirtisi tespit edilmedi**.
-
-**Not:**
-- Göğüs X-Ray'i normal görünüyor
-- Şüphe durumunda mutlaka doktor kontrolü önerilir
-- Bu bir ön tarama aracıdır, kesin teşhis değildir
-"""
-        
-     
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4))
-        
-        
-        categories = ['Normal', 'Pneumonia']
-        probabilities = [1 - prediction, prediction]
-        colors_bar = ['#44ff44' if p == max(probabilities) else '#ff4444' for p in probabilities]
-        
-        ax1.barh(categories, probabilities, color=colors_bar, alpha=0.7)
-        ax1.set_xlim([0, 1])
-        ax1.set_xlabel('Olasılık', fontsize=12, fontweight='bold')
-        ax1.set_title('Sınıf Olasılıkları', fontsize=14, fontweight='bold')
-        ax1.grid(axis='x', alpha=0.3)
-        
-        for i, (cat, prob) in enumerate(zip(categories, probabilities)):
-            ax1.text(prob + 0.02, i, f'{prob*100:.1f}%', 
-                    va='center', fontsize=11, fontweight='bold')
-        
-    
-        ax2.pie([confidence, 100-confidence], 
-               labels=[result, 'Diğer'],
-               colors=[color, '#e0e0e0'],
-               autopct='%1.1f%%',
-               startangle=90,
-               textprops={'fontsize': 11, 'fontweight': 'bold'})
-        ax2.set_title(f'Güven Skoru: {confidence:.1f}%', 
-                     fontsize=14, fontweight='bold')
-        
-        plt.tight_layout()
-        
-     
-        fig_img, ax_img = plt.subplots(figsize=(8, 8))
-        ax_img.imshow(img)
-        ax_img.axis('off')
-        ax_img.set_title(f'{emoji} {result} - {confidence:.1f}% Güven', 
-                        fontsize=16, fontweight='bold', color=color, 
-                        pad=20, bbox=dict(boxstyle='round', facecolor='white', alpha=0.8))
-        plt.tight_layout()
-        
-        return result_text, fig, fig_img
-        
-    except Exception as e:
-        return f"❌ Hata oluştu: {str(e)}", None, None
+    img = img.resize((IMG_SIZE, IMG_SIZE))
+    img_array = np.array(img) / 255.0
+    img_array = np.expand_dims(img_array, axis=0)
 
 
-def load_example_images():
-    """Test setinden örnek görseller yükle"""
-    examples = []
+    start = time.time()
+    pred = model.predict(img_array, verbose=0)[0]
+    elapsed = time.time() - start
+
+    pneumonia_prob = float(pred[0]) if pred.shape[0] == 1 else float(pred[1])
+    normal_prob = 1 - pneumonia_prob
+
+    is_pneumonia = pneumonia_prob > THRESHOLD
+    confidence = pneumonia_prob if is_pneumonia else normal_prob
+    confidence_percent = confidence * 100
+
+   
+    if is_pneumonia:
+        label = "PNEUMONIA RİSKİ YÜKSEK"
+        color = "#e74c3c"
+        emoji = "🔴"
+    else:
+        label = "NORMAL GÖRÜNÜM"
+        color = "#2ecc71"
+        emoji = "🟢"
+
+
+    result_html = f"""
+    <div style="
+        background: rgba(0,0,0,0.55);
+        border-left: 6px solid {color};
+        border-radius: 18px;
+        padding: 30px;
+        color: white;
+    ">
+        <h1 style="text-align:center; color:{color};">
+            {emoji} {label}
+        </h1>
+
+        <p style="text-align:center; font-size:18px; margin-top:10px;">
+            Güven Skoru: <strong>{confidence_percent:.1f}%</strong>
+        </p>
+
+        <div style="background:#333; border-radius:10px; overflow:hidden; margin:15px 0;">
+            <div style="
+                width:{confidence_percent}%;
+                height:14px;
+                background: linear-gradient(90deg,#2ecc71,#f1c40f,#e74c3c);
+            ">
+            </div>
+        </div>
+
+        <ul style="line-height:1.8; font-size:15px;">
+            <li><strong>Model:</strong> {MODEL_NAME}</li>
+            <li><strong>Pneumonia Olasılığı:</strong> {pneumonia_prob*100:.1f}%</li>
+            <li><strong>Normal Olasılığı:</strong> {normal_prob*100:.1f}%</li>
+            <li><strong>Analiz Süresi:</strong> {elapsed:.2f} sn</li>
+            <li><strong>Tarih:</strong> {datetime.now().strftime("%d.%m.%Y %H:%M")}</li>
+        </ul>
+
+        <p style="margin-top:15px; font-size:13px; color:#ff6b6b;">
+            ⚠️ Bu sistem tıbbi teşhis koymaz. Sadece karar destek amaçlıdır.
+        </p>
+    </div>
+    """
+
+ 
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.barh(["Normal", "Pneumonia"], [normal_prob, pneumonia_prob],
+            color=["#2ecc71", "#e74c3c"])
+    ax.set_xlim(0, 1)
+    ax.set_title("Sınıf Olasılıkları")
+    plt.tight_layout()
+
     
-    
-    normal_dir = './chest_xray/test/NORMAL'
-    if os.path.exists(normal_dir):
-        normal_images = [f for f in os.listdir(normal_dir) if f.endswith(('.jpg', '.jpeg', '.png'))][:2]
-        for img_name in normal_images:
-            examples.append([os.path.join(normal_dir, img_name)])
-    
-    
-    pneumonia_dir = './chest_xray/test/PNEUMONIA'
-    if os.path.exists(pneumonia_dir):
-        pneumonia_images = [f for f in os.listdir(pneumonia_dir) if f.endswith(('.jpg', '.jpeg', '.png'))][:2]
-        for img_name in pneumonia_images:
-            examples.append([os.path.join(pneumonia_dir, img_name)])
-    
-    return examples if examples else None
+    fig_img, ax_img = plt.subplots(figsize=(6, 6))
+    ax_img.imshow(original_img)
+    ax_img.axis("off")
+    ax_img.set_title(f"{label} ({confidence_percent:.1f}%)",
+                     color=color, fontsize=14, fontweight="bold")
+
+    return (
+        gr.update(visible=False),
+        gr.update(visible=True),
+        result_html,
+        fig,
+        fig_img,
+        original_img
+    )
+
+def reset_ui():
+    return (
+        gr.update(visible=True),
+        gr.update(visible=False),
+        None
+    )
+
 
 
 custom_css = """
-#title {
-    text-align: center;
-    background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    padding: 20px;
-    border-radius: 10px;
-    margin-bottom: 20px;
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&family=Inter:wght@400;600;700&display=swap');
+
+* {
+    font-family: 'Inter', sans-serif;
 }
 
-#subtitle {
-    text-align: center;
-    color: #666;
-    font-size: 16px;
-    margin-bottom: 30px;
+/* Başlıklar */
+h1, h2 {
+    font-family: 'Poppins', sans-serif;
+    letter-spacing: -0.5px;
 }
 
+/* Arka Plan */
+body {
+    background: radial-gradient(
+        circle at top,
+        #1f2933 0%,
+        #0f172a 60%,
+        #020617 100%
+    );
+}
+
+/* Konteyner */
 .gradio-container {
     max-width: 1200px !important;
+    padding-top: 30px;
 }
 
+/* Upload alanı */
+.upload-box {
+    border: 2px dashed rgba(93,173,226,0.6);
+    border-radius: 22px;
+    padding: 35px;
+    background: rgba(255,255,255,0.04);
+    backdrop-filter: blur(6px);
+    transition: all 0.3s ease;
+}
+
+.upload-box:hover {
+    border-color: #5dade2;
+    background: rgba(255,255,255,0.07);
+    transform: translateY(-3px);
+}
+
+/* Buton */
+button {
+    font-family: 'Poppins', sans-serif !important;
+    font-weight: 700 !important;
+    border-radius: 14px !important;
+}
+
+/* Başlık paragrafları */
+p {
+    color: #cbd5e1;
+    font-size: 16px;
+}
+
+/* Footer gizle */
 footer {
     display: none !important;
 }
 """
 
 
-with gr.Blocks(css=custom_css, theme=gr.themes.Soft()) as demo:
-    
-    
-    gr.Markdown(
-        """
-        <div id="title">
-            <h1>🫁 Pneumonia Detection AI</h1>
-            <p style="font-size: 18px; margin: 10px 0 0 0;">
-                Chest X-Ray Görsellerinde Yapay Zeka ile Pnömoni Tespiti
-            </p>
-        </div>
-        """,
-        elem_id="title"
-    )
-    
-    gr.Markdown(
-        """
-        <div id="subtitle">
-            <p>
-                📸 Göğüs röntgeni (Chest X-Ray) görselinizi yükleyin ve 
-                yapay zeka modelimiz pneumonia olup olmadığını tahmin etsin!
-            </p>
-            <p style="color: #ff6b6b; font-weight: bold;">
-                ⚠️ Bu uygulama sadece eğitim amaçlıdır. Tıbbi teşhis için mutlaka uzmana başvurun.
-            </p>
-        </div>
-        """
-    )
-    
-    with gr.Row():
-       
-        with gr.Column(scale=1):
-            gr.Markdown("### 📤 Görsel Yükleme")
-            image_input = gr.Image(
-                label="Chest X-Ray Görseli",
-                type="pil",
-                height=400
-            )
-            
-            with gr.Row():
-                clear_btn = gr.ClearButton(
-                    components=[image_input],
-                    value="🗑️ Temizle"
-                )
-                predict_btn = gr.Button(
-                    "🔍 Analiz Et",
-                    variant="primary",
-                    size="lg"
-                )
-            
-            gr.Markdown("### 📋 Kullanım Talimatları")
-            gr.Markdown("""
-            1. Üstteki alana Chest X-Ray görseli yükleyin
-            2. "Analiz Et" butonuna tıklayın
-            3. Sonuçları sağ tarafta görüntüleyin
-            
-            **Desteklenen formatlar:** JPG, JPEG, PNG
-            """)
-        
-        
-        with gr.Column(scale=1):
-            gr.Markdown("### 📊 Analiz Sonuçları")
-            
-            result_output = gr.Markdown(
-                value="👈 Bir görsel yükleyin ve analiz edin",
-                label="Tahmin Sonucu"
-            )
-            
-            with gr.Tab("📈 Güven Grafikleri"):
-                confidence_plot = gr.Plot(label="Olasılık Dağılımı")
-            
-            with gr.Tab("🖼️ İşlenmiş Görsel"):
-                processed_image = gr.Plot(label="Sonuç Görseli")
-    
-   
-    examples = load_example_images()
-    if examples:
-        gr.Markdown("### 🎯 Örnek Görseller ile Deneyin")
-        gr.Examples(
-            examples=examples,
-            inputs=image_input,
-            label="Test Setinden Örnekler"
-        )
-    
-    
-    gr.Markdown(
-        """
-        ---
-        ### 🤖 Model Bilgileri
-        - **Mimari:** VGG16 Transfer Learning
-        - **Dataset:** Chest X-Ray Images (Pneumonia) - 5,863 görsel
-        - **Sınıflar:** Normal vs Pneumonia (Bacterial & Viral)
-        - **Framework:** TensorFlow / Keras
-        
-        ### 📚 Kaynaklar
-        - Dataset: [Kaggle - Chest X-Ray Pneumonia](https://www.kaggle.com/paultimothymooney/chest-xray-pneumonia)
-        - Paper: Kermany et al. (2018)
-        
-        ### ⚖️ Sorumluluk Reddi
-        Bu uygulama **sadece eğitim ve araştırma amaçlıdır**. Tıbbi kararlar için 
-        mutlaka uzman bir hekime danışılmalıdır. Uygulama yapay zeka tahmini yapar 
-        ve %100 doğruluk garantisi yoktur.
-        """,
-        elem_id="footer"
-    )
-    
-    
-    predict_btn.click(
-        fn=predict_pneumonia,
+
+
+with gr.Blocks(css=custom_css, title="Pneumonia Detection AI") as demo:
+
+    gr.HTML("""
+<div style="
+    text-align: center;
+    margin-bottom: 40px;
+">
+    <h1 style="
+        font-size: 52px;
+        font-weight: 800;
+        color: #ecf0f1;
+        margin-bottom: 10px;
+    ">
+       <h1 style="
+    font-size: 52px;
+    font-weight: 800;
+    background: linear-gradient(90deg,#5dade2,#a78bfa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+">
+    🫁 Pneumonia Detection AI
+</h1>
+
+""")
+
+
+    with gr.Column(visible=True) as upload_section:
+        gr.HTML("""
+<div style="
+    text-align: center;
+    margin-bottom: 25px;
+">
+    <h2 style="
+        font-size: 34px;
+        font-weight: 700;
+        color: #ffffff;
+    ">
+        📤 Chest X-Ray Görseli Yükleyin
+    </h2>
+</div>
+""")
+
+        image_input = gr.Image(
+    type="pil",
+    height=420,
+    label="",
+    elem_classes="upload-box",
+    sources=["upload"] 
+)
+
+        analyze_btn = gr.Button("🔍 ANALİZ ET", variant="primary")
+
+  
+    with gr.Column(visible=False) as result_section:
+        with gr.Row():
+            original_img_output = gr.Image(height=300)
+            result_html_output = gr.HTML()
+
+        with gr.Row():
+            graph_output = gr.Plot()
+            processed_img_output = gr.Plot()
+
+        new_btn = gr.Button("🔄 Yeni Analiz", variant="secondary")
+
+    analyze_btn.click(
+        analyze_xray,
         inputs=image_input,
-        outputs=[result_output, confidence_plot, processed_image]
+        outputs=[
+            upload_section,
+            result_section,
+            result_html_output,
+            graph_output,
+            processed_img_output,
+            original_img_output
+        ]
     )
 
+    new_btn.click(
+        reset_ui,
+        outputs=[upload_section, result_section, image_input]
+    )
 
 if __name__ == "__main__":
-    print("\n" + "="*60)
-    print("🚀 PNEUMONIA DETECTION WEB UYGULAMASI")
-    print("="*60)
-    print(f"✓ Model yüklendi: {MODEL_PATH}")
-    print("✓ Gradio arayüzü başlatılıyor...")
-    print("\n📱 Tarayıcınızda otomatik olarak açılacak!")
-    print("⌨️  Durdurmak için: Ctrl+C")
-    print("="*60 + "\n")
-    
-    demo.launch(
-        share=True,  
-        server_name="127.0.0.1",
-        server_port=7860,
-        inbrowser=True,
-        debug=True
-    )
+    demo.launch(inbrowser=True, server_port=7860)
